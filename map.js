@@ -132,12 +132,15 @@ const DependencyMap = (() => {
       height = 0,
       last = 0,
       visible = true;
+    let reserved = [];
     const predicted = (id) => palette[graph.nodes[id].color % palette.length];
     function draw() {
       if (!data || !width || !height) return;
       const sx = width / 2 + pan[0],
         sy = height / 2 + pan[1],
-        scale = Math.min((width - 56) / 780, (height - 52) / 478) * zoom;
+        scale =
+          Math.max(0.05, Math.min((width - 94) / 780, (height - 64) / 478)) *
+          zoom;
       const gradient = c.createRadialGradient(
         width * 0.5,
         height * 0.48,
@@ -289,7 +292,8 @@ const DependencyMap = (() => {
           c.stroke();
         }
       }
-      const occupied = [];
+      const occupied = [...reserved];
+      for (const p of picked) p.label = null;
       const ranked = picked.slice().sort((a, b) => score(b) - score(a));
       function score(p) {
         return (
@@ -316,31 +320,38 @@ const DependencyMap = (() => {
         c.textAlign = "center";
         const w = c.measureText(name).width + 14,
           h = active ? 26 : 22,
-          x = Math.max(4, Math.min(width - w - 4, p.u - w / 2)),
-          y = p.v + p.r + 10 + h > height ? p.v - p.r - h - 9 : p.v + p.r + 8;
-        if (
-          occupied.some(
-            (q) =>
-              x < q.x + q.w + 4 &&
-              q.x < x + w + 4 &&
-              y < q.y + h + 4 &&
-              q.y < y + h + 4,
+          mid = Math.max(4, Math.min(width - w - 4, p.u - w / 2)),
+          options = [
+            [mid, p.v + p.r + 8],
+            [mid, p.v - p.r - h - 8],
+            [p.u + p.r + 9, p.v - h / 2],
+            [p.u - p.r - w - 9, p.v - h / 2],
+          ];
+        const place = options.find(([x, y]) => {
+          if (x < 3 || y < 3 || x + w > width - 3 || y + h > height - 3)
+            return false;
+          if (
+            occupied.some(
+              (q) =>
+                x < q.x + q.w + 3 &&
+                q.x < x + w + 3 &&
+                y < q.y + q.h + 3 &&
+                q.y < y + h + 3,
+            )
           )
-        )
-          continue;
-        if (
-          !active &&
-          picked.some(
+            return false;
+          return !picked.some(
             (q) =>
               q !== p &&
-              q.u >= x - q.r &&
-              q.u < x + w + q.r &&
-              q.v > y - q.r &&
-              q.v < y + h + q.r,
-          )
-        )
-          continue;
-        occupied.push({ x, y, w });
+              q.u >= x - q.r - 3 &&
+              q.u < x + w + q.r + 3 &&
+              q.v > y - q.r - 3 &&
+              q.v < y + h + q.r + 3,
+          );
+        });
+        if (!place) continue;
+        const [x, y] = place;
+        occupied.push({ x, y, w, h });
         c.fillStyle = active ? predicted(p.id) : "#0b1324ed";
         c.beginPath();
         c.roundRect(x, y, w, h, 6);
@@ -349,15 +360,25 @@ const DependencyMap = (() => {
         c.fillText(name, x + w / 2, y + h / 2 + 4);
         p.label = { x, y, w, h };
       }
-      for (const p of picked)
-        if (
-          p.label &&
-          !occupied.some((q) => p.label.x === q.x && p.label.y === q.y)
-        )
-          delete p.label;
+    }
+    const controls = [
+      ...canvas.parentElement.querySelectorAll(".zoom,.hint,.switches"),
+    ];
+    function reserveControls() {
+      const rect = canvas.getBoundingClientRect();
+      reserved = controls.map((el) => {
+        const r = el.getBoundingClientRect();
+        return {
+          x: r.left - rect.left,
+          y: r.top - rect.top,
+          w: r.width,
+          h: r.height,
+        };
+      });
     }
     function resize() {
       const dpr = Math.min(2, devicePixelRatio || 1);
+      reserveControls();
       width = canvas.clientWidth;
       height = canvas.clientHeight;
       canvas.width = width * dpr;
@@ -433,6 +454,11 @@ const DependencyMap = (() => {
       }
     };
     new ResizeObserver(resize).observe(canvas);
+    const bounds = new ResizeObserver(() => {
+      reserveControls();
+      draw();
+    });
+    for (const element of controls) bounds.observe(element);
     new IntersectionObserver(
       (entries) => (visible = entries[0].isIntersecting),
     ).observe(canvas);

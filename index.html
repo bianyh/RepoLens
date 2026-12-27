@@ -30,6 +30,7 @@
     <link rel="stylesheet" href="style.css" />
     <link rel="preload" as="script" href="vendor/parsers.js" />
     <link rel="preload" as="script" href="vendor/fflate.js" />
+    <link rel="preload" as="script" href="bindings.js" />
     <link rel="preload" as="script" href="sources.js" />
     <link rel="preload" as="script" href="graph.js" />
     <link rel="preload" as="script" href="map.js" />
@@ -101,6 +102,7 @@
               </button>
               <button data-view="focus" data-zh="相邻">Neighbors</button>
               <button data-view="impact" data-zh="影响范围">Impact</button>
+              <button data-view="calls" data-zh="调用">Calls</button>
               <button data-view="cycle" data-zh="环路">Cycles</button>
             </div>
             <span class="grow"></span>
@@ -259,6 +261,27 @@
           <button class="cta" data-zh="计算最短路径">Find shortest path</button>
         </form>
       </dialog>
+      <dialog id="siteInfo" aria-labelledby="callName">
+        <div class="row">
+          <h2 id="callName" class="grow"></h2>
+          <button class="bare" data-close aria-label="Close">
+            <i data-icon="x"></i>
+          </button>
+        </div>
+        <p
+          data-zh="点击任意一行查看源码。这里显示静态匹配的路径，运行时可能不同。"
+        >
+          Select a step to read its source. This static path may differ at
+          runtime.
+        </p>
+        <div id="proofTrail"></div>
+        <div class="row">
+          <button id="visitCaller" data-zh="定位调用方">Go to caller</button>
+          <button id="visitDefinition" class="cta" data-zh="定位定义">
+            Go to definition
+          </button>
+        </div>
+      </dialog>
       <dialog id="reader">
         <div class="row">
           <h2 class="grow" id="codeName"></h2>
@@ -324,7 +347,7 @@
     </div>
     <script
       src="ui.js"
-      data-files="vendor/parsers.js vendor/fflate.js sources.js graph.js map.js api.js import.js sample.js app.js"
+      data-files="vendor/parsers.js vendor/fflate.js bindings.js sources.js graph.js map.js api.js import.js sample.js app.js"
     ></script>
   </body>
 </html>

@@ -1,15 +1,20 @@
 const assert = require("node:assert/strict");
 const { pathToFileURL } = require("node:url");
 const path = require("node:path");
-const { chromium } = require("playwright-core");
+const engine = process.env.BROWSER || "chromium";
+if (!["chromium", "firefox", "webkit"].includes(engine))
+  throw Error("Unknown BROWSER");
+const driver = require("playwright-core")[engine];
 const file = (name, raw) => ({
   name,
   mimeType: "text/plain",
   buffer: Buffer.from(raw),
 });
 async function check(run) {
-  const browser = await chromium.launch({
-    executablePath: process.env.CHROME || undefined,
+  const browser = await driver.launch({
+    executablePath:
+      process.env.BROWSER_PATH ||
+      (engine === "chromium" ? process.env.CHROME : undefined),
   });
   try {
     const p = await browser.newPage({
@@ -17,7 +22,7 @@ async function check(run) {
       locale: "en-US",
     });
     const errors = [];
-    p.setDefaultTimeout(6000);
+    p.setDefaultTimeout(15000);
     p.on("pageerror", (err) => errors.push(String(err)));
     const url =
       process.env.TEST_URL ||
@@ -41,7 +46,7 @@ async function check(run) {
       );
     }
     assert.deepEqual(errors, []);
-    console.log("Browser checks passed");
+    console.log(engine + " browser checks passed");
   } finally {
     await browser.close();
   }
@@ -71,6 +76,45 @@ check(async (p, download) => {
   await p.click("#details button");
   assert.match(await p.innerText("#source"), /function mount/);
   await p.keyboard.press("Escape");
+  await p.click("[data-view=calls]");
+  await p.click("#details [data-callers]");
+  const callReport = (await download("#callDownload")).toString();
+  assert.match(callReport, /main\.ts:6/);
+  assert.match(callReport, /App\.tsx:8/);
+  await p.click("#filteredSites [data-site]");
+  assert.match(await p.innerText("#callName"), /main → mount/);
+  assert.equal(await p.locator("#proofTrail button").count(), 3);
+  await p.click("#proofTrail button:nth-child(2)");
+  assert.match(await p.innerText("#source .current"), /import \{ mount \}/);
+  await p.keyboard.press("Escape");
+  await p.setViewportSize({ width: 320, height: 730 });
+  assert.ok(
+    await p
+      .locator("#siteInfo")
+      .evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+  );
+  await p.click("#visitCaller");
+  assert.match(await p.innerText("#fileName"), /main.ts/);
+  await p.setViewportSize({ width: 1360, height: 900 });
+  await p.click('#details [data-site]:has-text("mount")');
+  await p.click("#visitDefinition");
+  assert.match(await p.innerText("#fileName"), /App.tsx/);
+  assert.equal(await p.locator("#filteredSites button").count(), 1);
+  const linked = zipSync({
+    "project/main.ts": strToU8("import { go } from './api'\ngo()"),
+    "project/api.ts": strToU8("export {run as go} from './core'"),
+    "project/core.ts": strToU8("export function run(){}"),
+  });
+  await p.setInputFiles("#archive", file("linked.zip", linked));
+  await p.waitForSelector('#mode:has-text("project")');
+  await p.click("[data-view=calls]");
+  await p.click("#details [data-site]");
+  assert.equal(await p.locator("#proofTrail button").count(), 4);
+  assert.match(await p.innerText("#proofTrail"), /as go/);
+  await p.click("#visitDefinition");
+  assert.match(await p.innerText("#fileName"), /core.ts/);
+  assert.match((await download("#mermaid")).toString(), /f\d+ --> f\d+/);
+
   const contents = zipSync({
     "tiny/main.ts": strToU8("import './core'"),
     "tiny/core.ts": strToU8("import './theme'"),

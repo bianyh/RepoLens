@@ -1,5 +1,7 @@
 let direction = "out",
   graph,
+  callGraph,
+  filterSymbol = -1,
   selected = 0,
   view = "project",
   tab = "links",
@@ -48,7 +50,12 @@ function renderMap() {
   let subset = [],
     center = false,
     desc = "";
-  if (view === "focus") {
+  if (view === "calls") {
+    const node = callGraph.nodes[selected];
+    subset = [selected, ...node.in, ...node.out];
+    center = true;
+    desc = t("Direct calls between files", "跨文件直接调用");
+  } else if (view === "focus") {
     subset = [selected, ...n.out, ...n.in];
     center = true;
     desc = t("Direct imports and importers", "一层双向引用");
@@ -69,16 +76,24 @@ function renderMap() {
   const all = [...new Set(subset)];
   shown = [...new Set([selected, ...all])].slice(0, 160);
   if (view === "path" && all.length > 160) shown = all.slice(0, 160);
-  map.update(graph, shown, selected, center, view === "path" ? trail : []);
+  map.update(
+    view === "calls" ? callGraph : graph,
+    shown,
+    selected,
+    center,
+    view === "path" ? trail : [],
+  );
   for (const b of $("views").children)
     b.classList.toggle("active", b.dataset.view === view);
   $("route").classList.toggle("active", view === "path");
   $("hint").textContent = desc;
   $("legend").innerHTML =
-    `<small><i style="background:#7ee7cc"></i> ${t("Imports", "引用")}</small><small><i style="background:#cab2ff"></i> ${t("Used by", "被引用")}</small><small><i style="background:#fa8f91"></i> ${t("Cycle", "循环")}</small>` +
-    (view === "path"
-      ? `<small><i style="background:#ffe4a1"></i> ${t("Path", "路径")}</small>`
-      : "");
+    view === "calls"
+      ? `<small><i style="background:#7ee7cc"></i> ${t("Calls", "调用目标")}</small><small><i style="background:#cab2ff"></i> ${t("Called by", "调用方")}</small>`
+      : `<small><i style="background:#7ee7cc"></i> ${t("Imports", "引用")}</small><small><i style="background:#cab2ff"></i> ${t("Used by", "被引用")}</small><small><i style="background:#fa8f91"></i> ${t("Cycle", "循环")}</small>` +
+        (view === "path"
+          ? `<small><i style="background:#ffe4a1"></i> ${t("Path", "路径")}</small>`
+          : "");
   $("visible").textContent =
     fmt(shown.length) +
     " / " +
@@ -103,6 +118,138 @@ function trace(steps) {
     )
     .join("");
 }
+function callCard({ from, index }, incoming) {
+  const site = graph.nodes[from].calls[index],
+    other = incoming ? from : site.target;
+  const label = `${site.scope || t("module", "模块")} → ${site.name}`;
+  const source =
+    graph.nodes[other].path + ":" + (incoming ? site.line : site.at);
+  return `<button class="file callLink" data-site="${index}" data-from="${from}" title="${esc(label + " · " + source)}">
+    <span class="point" style="background:${color(other)}"></span>
+    <span class="grow clamp">${esc(label)}<small class="clamp">${esc(source)}</small></span>${icon("right", 14)}</button>`;
+}
+function siteList(list, incoming) {
+  return (
+    list
+      .slice(0, 150)
+      .map((x) => callCard(x, incoming))
+      .join("") +
+    (list.length > 150
+      ? "<small>" +
+        t(
+          "First 150 sites. Export the full list below.",
+          "显示前 150 处，可在下方导出完整列表。",
+        ) +
+        "</small>"
+      : "")
+  );
+}
+function symbolPanel(n) {
+  const selectedDef = n.symbols[filterSymbol];
+  const counts = new Map();
+  for (const { from, index } of n.callers) {
+    const c = graph.nodes[from].calls[index],
+      key = c.definition + "\0" + c.at;
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  const definitions = n.symbols
+    .slice(0, 600)
+    .map((s, idx) => {
+      const total = counts.get(s.name + "\0" + s.line);
+      const filter = total
+        ? `<button class="mini" data-callers="${idx}" aria-pressed="${filterSymbol === idx}">${total} ${t(total === 1 ? "site" : "sites", "处")} ↘</button>`
+        : "";
+      return `<div class="hop"><button class="file" data-line="${s.line}"><span class="grow clamp">${esc(s.name)}</span><small>${s.kind} · L${s.line}</small></button>${filter}</div>`;
+    })
+    .join("");
+  const incoming = Graph.callers(
+    graph,
+    n.id,
+    selectedDef?.name,
+    selectedDef?.line,
+  );
+  const outgoing = n.calls.map((_, index) => ({ from: n.id, index }));
+  const heading =
+    t("Called from", "调用方") +
+    (selectedDef ? " · " + selectedDef.name : "") +
+    " · " +
+    fmt(incoming.length);
+  const download = `<button class="mini" id="callDownload">${t("Call report ↓", "调用报告 ↓")}</button>`;
+  let html = outline(t("Declared here", "文件内定义"), definitions);
+  if (n.symbols.length > 600)
+    html +=
+      "<small>" +
+      t("Showing the first 600 symbols.", "展示前 600 个符号。") +
+      "</small>";
+  html += `<div id="filteredSites">${outline(heading, siteList(incoming, true))}</div>`;
+  if (selectedDef)
+    html += `<div class="row callTools"><button class="mini" data-callers="-1">${t("All symbols", "全部符号")}</button>${download}</div>`;
+  else
+    html +=
+      outline(
+        t("Calls from this file", "本文件调用") + " · " + fmt(outgoing.length),
+        siteList(outgoing, false),
+      ) + (outgoing.length ? download : "");
+  html +=
+    '<p class="callNote">' +
+    t(
+      "Static matches for JS, TS, JSX and Python. Select a site to inspect the source. Dynamic calls may be missing.",
+      "仅静态匹配 JS、TS、JSX 和 Python。点击调用记录查看依据，动态分派可能缺失。",
+    ) +
+    "</p>";
+  return html;
+}
+function inspectSite(from, index) {
+  const c = graph.nodes[from].calls[index];
+  const proof = [
+    {
+      file: from,
+      line: c.line,
+      label:
+        c.kind === "jsx"
+          ? t("Component", "组件引用")
+          : c.kind === "new"
+            ? t("Constructor", "构造调用")
+            : t("Call site", "调用位置"),
+    },
+    ...c.via.map((step, i) => ({
+      ...step,
+      label: i ? t("Re-export", "转导出") : t("Import", "导入"),
+    })),
+    { file: c.target, line: c.at, label: t("Definition", "定义") },
+  ];
+  $("callName").textContent = (c.scope || t("module", "模块")) + " → " + c.name;
+  $("proofTrail").innerHTML = proof
+    .map(({ file, line, label }) => {
+      const path = graph.nodes[file].path,
+        source = texts.get(path).split("\n")[line - 1]?.trim() || "…";
+      return `<button class="sourceStep" data-line="${line}" data-proof="${file}">
+      <span class="eyebrow">${esc(label)}</span>
+      <strong>${esc(path)} · L${line} ↗</strong>
+      <code>${esc(source.slice(0, 500))}${source.length > 500 ? "…" : ""}</code></button>`;
+    })
+    .join("");
+  function open(id, definition) {
+    $("siteInfo").close();
+    tab = "symbols";
+    choose(id);
+    if (definition) {
+      filterSymbol = graph.nodes[id].symbols.findIndex(
+        (s) => s.name === c.definition && s.line === c.at,
+      );
+      details();
+    }
+    $("fileName").scrollIntoView({ block: "nearest" });
+  }
+  $("visitDefinition").onclick = () => open(c.target, true);
+  $("visitCaller").onclick = () => open(from, false);
+  $("siteInfo").showModal();
+}
+$("proofTrail").onclick = (e) => {
+  const b = e.target.closest("button");
+  if (b) readCode(+b.dataset.line, +b.dataset.proof);
+};
+
 function details() {
   const n = graph.nodes[selected];
   $("fileName").textContent = name(selected);
@@ -143,24 +290,7 @@ function details() {
     if (external)
       html += outline(t("External or unresolved", "外部或未解析"), external);
   } else if (tab === "symbols") {
-    html = outline(
-      t("Declared here", "文件内定义"),
-      n.symbols
-        .map(
-          (s) =>
-            `<button class="file" data-line="${s.line}"><span class="grow clamp">${esc(s.name)}</span><small>${s.kind} · L${s.line}</small></button>`,
-        )
-        .join(""),
-    );
-    html += outline(
-      t("Possible local calls", "可能的本地调用"),
-      n.calls
-        .map(
-          (s) =>
-            `<button class="file" data-line="${s.line}"><span class="grow clamp">${esc(s.scope || "module")} → ${esc(s.name)}</span><small>L${s.line}</small></button>`,
-        )
-        .join(""),
-    );
+    html = symbolPanel(n);
   } else {
     const impact = Graph.walk(graph, selected, "in");
     const path = view === "path" ? trail : Graph.cyclePath(graph, selected);
@@ -209,6 +339,7 @@ function choose(id, push = true) {
     if (historyStack.length > 150) historyStack.shift();
   }
   selected = id;
+  filterSymbol = -1;
   $("results").hidden = true;
   $("q").value = "";
   if (
@@ -226,7 +357,10 @@ function switchView(target) {
       t("No cycles in resolved imports.", "已解析的依赖中未发现环路。"),
     );
   view = target;
-  if (target === "cycle") {
+  if (target === "calls") {
+    tab = "symbols";
+    filterSymbol = -1;
+  } else if (target === "cycle") {
     tab = "trace";
     if (graph.nodes[selected].cycle < 0) {
       historyStack.push(selected);
@@ -286,6 +420,7 @@ function readTour() {
 }
 function setup(g, inputs, title, ignored = 0, truncated = false) {
   graph = g;
+  filterSymbol = -1;
   texts = new Map(inputs.map((f) => [f.path, f.text]));
   selected = graph.start;
   view = "project";
@@ -294,6 +429,7 @@ function setup(g, inputs, title, ignored = 0, truncated = false) {
   trail = [];
   const groups = [...new Set(graph.nodes.map((n) => n.group))].sort();
   graph.nodes.forEach((n) => (n.color = groups.indexOf(n.group)));
+  callGraph = Graph.callView(graph);
   $("mode").textContent = title;
   $("results").hidden = true;
   $("q").value = "";
@@ -302,6 +438,11 @@ function setup(g, inputs, title, ignored = 0, truncated = false) {
   readTour();
   const warning = graph.nodes.filter((n) => n.warning);
   const terms = [
+    t("Linked static calls", "静态调用") +
+      " · " +
+      fmt(graph.callIndex.count) +
+      (graph.callIndex.limited ? t(" (limited)", "（已截断）") : ""),
+
     t("Relative imports not resolved", "未解析相对引用") +
       " · " +
       graph.missing,
@@ -421,6 +562,26 @@ for (const id of ["details", "results", "coverage"])
     const b = e.target.closest("button");
     if (!b) return;
     if (b.dataset.id != null) choose(+b.dataset.id);
+    if (b.dataset.site != null) inspectSite(+b.dataset.from, +b.dataset.site);
+    if (b.dataset.callers != null) {
+      filterSymbol =
+        +b.dataset.callers === filterSymbol ? -1 : +b.dataset.callers;
+      details();
+      if (filterSymbol >= 0)
+        $("details").scrollTop =
+          $("filteredSites").getBoundingClientRect().top -
+          $("details").getBoundingClientRect().top -
+          2;
+    }
+    if (b.id === "callDownload") {
+      const s = graph.nodes[selected].symbols[filterSymbol];
+      save(
+        new Blob([Graph.callReport(graph, selected, s?.name, s?.line)], {
+          type: "text/markdown",
+        }),
+        "calls.md",
+      );
+    }
     if (b.dataset.line)
       readCode(
         +b.dataset.line,
@@ -518,8 +679,10 @@ $("report").onclick = () =>
   );
 $("mermaid").onclick = () =>
   save(
-    new Blob([Graph.mermaid(graph, shown)], { type: "text/plain" }),
-    "dependencies.mmd",
+    new Blob([Graph.mermaid(view === "calls" ? callGraph : graph, shown)], {
+      type: "text/plain",
+    }),
+    view === "calls" ? "calls.mmd" : "dependencies.mmd",
   );
 document.addEventListener("keydown", (e) => {
   if (typing(e)) return;
@@ -620,6 +783,14 @@ guide(
   ],
 );
 demo();
+if (params.get("tour") === "calls" && !params.get("repo")) {
+  choose(graph.nodes.find((n) => n.path === "src/core/parse.ts").id);
+  switchView("calls");
+  inspectSite(
+    graph.nodes.find((n) => n.path === "src/core/workspace.ts").id,
+    0,
+  );
+}
 document.fonts.ready.then(map.draw);
 if (params.get("repo")) {
   $("repo").value = params.get("repo").slice(0, 200);

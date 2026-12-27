@@ -4,6 +4,8 @@ const Sources = (() => {
     typeof module !== "undefined"
       ? require("./vendor/parsers.js")
       : LensParsers;
+  const bindings =
+    typeof module !== "undefined" ? require("./bindings.js") : Bindings;
   const extensions = [
     ".ts",
     ".tsx",
@@ -106,9 +108,10 @@ const Sources = (() => {
       createImportExpressions: true,
     });
     node.warning = tree.errors.length ? "Partial parse" : "";
-    const stack = [[tree.program, ""]];
+    bindings.javascript(node, tree.program);
+    const stack = [tree.program];
     while (stack.length) {
-      let [n, scope] = stack.pop();
+      const n = stack.pop();
       if (!n || !n.type) continue;
       const line = n.loc?.start.line || 1;
       const add = (spec, kind) => {
@@ -143,8 +146,7 @@ const Sources = (() => {
             add(n.arguments[0]?.value, "require");
           else if (n.callee.type === "Import")
             add(n.arguments[0]?.value, "dynamic");
-          else if (n.callee.type === "Identifier")
-            node.calls.push({ name: n.callee.name, line, scope });
+
           break;
         }
         case "ClassDeclaration":
@@ -156,21 +158,23 @@ const Sources = (() => {
         case "VariableDeclarator": {
           if (
             n.type === "VariableDeclarator" &&
-            !["ArrowFunctionExpression", "FunctionExpression"].includes(
-              n.init?.type,
-            )
+            ![
+              "ArrowFunctionExpression",
+              "FunctionExpression",
+              "ClassExpression",
+            ].includes(n.init?.type)
           )
             break;
           const name = n.id?.name ?? n.key?.name;
           if (name) {
             const kind =
-              n.type === "ClassDeclaration"
+              n.type === "ClassDeclaration" ||
+              n.init?.type === "ClassExpression"
                 ? "class"
                 : n.type.startsWith("TS")
                   ? "type"
                   : "function";
             node.symbols.push({ name, line, kind });
-            scope = name;
           }
           break;
         }
@@ -179,15 +183,15 @@ const Sources = (() => {
         if (["loc", "extra", "comments", "errors", "tokens"].includes(key))
           continue;
         if (Array.isArray(v)) {
-          for (const child of v) if (child?.type) stack.push([child, scope]);
-        } else if (v?.type) stack.push([v, scope]);
+          for (const child of v) if (child?.type) stack.push(child);
+        } else if (v?.type) stack.push(v);
       }
     }
   }
   function python(node, source) {
     const tree = parser.python.parse(source),
-      at = location(source),
-      scopes = [];
+      at = location(source);
+    bindings.python(node, tree, source, at);
     tree.iterate({
       enter(n) {
         const line = at(n.from);
@@ -197,21 +201,12 @@ const Sources = (() => {
           const name = nameNode
             ? source.slice(nameNode.from, nameNode.to)
             : "?";
-          scopes.push(name);
+
           node.symbols.push({
             name,
             line,
             kind: n.name === "ClassDefinition" ? "class" : "function",
           });
-        }
-        if (n.name === "CallExpression") {
-          const callee = n.node.firstChild;
-          if (callee?.name === "VariableName")
-            node.calls.push({
-              name: source.slice(callee.from, callee.to),
-              line,
-              scope: scopes.at(-1) || "",
-            });
         }
         if (n.name !== "ImportStatement") return;
         const text = source
@@ -229,10 +224,6 @@ const Sources = (() => {
           names.forEach((spec) =>
             node.refs.push({ kind: "import", spec, line }),
           );
-      },
-      leave(n) {
-        if (n.name === "FunctionDefinition" || n.name === "ClassDefinition")
-          scopes.pop();
       },
     });
   }
@@ -326,10 +317,6 @@ const Sources = (() => {
       (a, b) => a.line - b.line || (a.column ?? 0) - (b.column ?? 0),
     );
     node.symbols.sort((a, b) => a.line - b.line);
-    const declared = new Set(node.symbols.map((s) => s.name));
-    node.calls = node.calls
-      .filter((c) => declared.has(c.name))
-      .sort((a, b) => a.line - b.line);
     return node;
   }
   function resolver(inputs, nodes) {
@@ -524,6 +511,16 @@ const Sources = (() => {
       return [ts(node.path, ref.spec)].filter(Boolean);
     };
   }
-  return { config, ignored, accept, join, dir, lang, parse, resolver };
+  return {
+    config,
+    ignored,
+    accept,
+    join,
+    dir,
+    lang,
+    parse,
+    resolver,
+    linkCalls: bindings.link,
+  };
 })();
 if (typeof module !== "undefined") module.exports = Sources;

@@ -17,11 +17,19 @@
 | 你想知道什么 | 从这里开始 |
 | --- | --- |
 | 新项目先读哪里？ | 阅读路线会优先推荐潜在入口、高复用文件和循环依赖。 |
-| 函数定义在哪里？ | 按 `/` 搜索路径或符号，到**符号**查看定义和同一文件内的可能调用位置。 |
+| 函数定义在哪里？ | 按 `/` 搜索路径或符号，到**符号**查看定义，切换到**调用**追踪调用方及每一处对应源码。 |
 | 两个模块为何有关联？ | **找路径**用广度优先搜索计算最短路径，支持正向、反向和忽略方向。 |
 | 如何把结论给队友看？ | 保存 PNG，导出当前可见文件的 Mermaid 图，或生成整个已载入项目的 Markdown 报告。 |
 
 拖动平移，切到 **3D** 拖动旋转，按住 Shift 平移。用 **+**、**−** 和 **0** 缩放与复位。箭头从引用方指向被引用文件。
+
+## 跟踪一次跨文件调用
+
+[查看 `open → parse`](https://bianyh.github.io/RepoLens/?lang=zh&tour=calls)。第一步显示 `workspace.ts` 里的调用位置，第二步显示这个名字的导入来源，最后一步打开声明。点击**定位定义**还能看到测试文件中的另一个调用方。
+
+- **调用**视图绘制文件间直接调用，**符号**面板也包含同一文件内的调用。点击定义右侧的次数，可筛选调用方、逐条查看源码或下载 Markdown 报告。没有已解析调用的文件仍可能有导入依赖。
+- 支持直接名称、导入别名、命名空间调用、JSX 组件、构造器、部分 CommonJS 写法和具名转导出，以及 Python 函数、类和简单模块别名。遇到无法唯一匹配的绑定、重新赋值或解析警告时会跳过相关项。
+- 这里显示静态分析推测的调用。动态分派、装饰器、回调、条件导出及运行时重新绑定可能改变实际结果。调用索引上限为 15 万条记录或 160 万步解析操作。有截断时会在**覆盖范围**注明。
 
 ## 分析能力与边界
 
@@ -55,6 +63,8 @@ python3 -m http.server 8084 --bind 127.0.0.1
 ```sh
 node tools/lens.cjs ../my-project > architecture.md
 node tools/lens.cjs ../my-project --impact src/store.ts
+node tools/lens.cjs ../my-project --calls src/main.ts
+node tools/lens.cjs ../my-project --callers src/core/parse.ts parse
 node tools/lens.cjs ../my-project --path src/main.ts src/store.ts
 node tools/lens.cjs ../my-project --mermaid > graph.mmd
 node tools/lens.cjs ../my-project --json > graph.json
@@ -74,7 +84,7 @@ node tools/parsers.cjs
 
 ## 测试与贡献
 
-测试需要 Node.js 22 或更新版本。浏览器测试使用 Playwright Core 和本机的 Chromium。
+测试需要 Node.js 22 或更新版本。浏览器测试使用 Playwright Core，默认选择 Chromium。可设置 `BROWSER=firefox` 或 `BROWSER=webkit` 选择其他内核，用 `BROWSER_PATH` 指向对应的 Playwright 浏览器。
 
 ```sh
 node --test tests/*.test.cjs

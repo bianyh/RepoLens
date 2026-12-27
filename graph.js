@@ -89,6 +89,7 @@ const Graph = (() => {
       }
       node.out = [...links];
     }
+    const callIndex = src.linkCalls(nodes);
     const loops = cycles(nodes);
     loops.forEach((group, index) =>
       group.forEach((id) => (nodes[id].cycle = index)),
@@ -118,6 +119,7 @@ const Graph = (() => {
       rank[0];
     return {
       nodes,
+      callIndex,
       edges,
       external,
       missing,
@@ -244,6 +246,53 @@ const Graph = (() => {
       "",
     ].join("\n");
   }
+  // A file map of call sites is distinct from the import graph. A call may
+  // cross one or more re-exporting modules, or stay entirely within one file.
+  function callView(g) {
+    const nodes = g.nodes.map((n) => ({
+      ...n,
+      in: [...new Set(n.callers.map((c) => c.from).filter((i) => i !== n.id))],
+      out: [...new Set(n.calls.map((c) => c.target).filter((i) => i !== n.id))],
+      cycle: -1,
+    }));
+    return { nodes, rank: g.rank };
+  }
+  function callers(g, id, name, line) {
+    return g.nodes[id].callers.filter(({ from, index }) => {
+      const c = g.nodes[from].calls[index];
+      return (!name || c.definition === name) && (!line || c.at === line);
+    });
+  }
+  function callReport(g, id, symbol = "", line) {
+    const n = g.nodes[id];
+    if (symbol && !n.symbols.some((s) => s.name === symbol))
+      throw Error("No such symbol in the chosen file.");
+    const list = symbol
+      ? callers(g, id, symbol, line)
+      : n.calls.map((_, index) => ({ from: id, index }));
+    const out = [
+      (symbol ? "# Potential callers of " : "# Static calls in ") +
+        quote(n.path + (symbol ? "#" + symbol : "")),
+      "",
+      list.length +
+        " matching sites · static analysis" +
+        (g.callIndex.limited ? " · call index truncated" : ""),
+      "",
+    ];
+    for (const { from, index } of list) {
+      const c = g.nodes[from].calls[index];
+      const location = (id, line) => quote(g.nodes[id].path + ":" + line);
+      out.push(
+        `- ${location(from, c.line)} · ${quote(c.scope || "module")} → ${quote(c.name)} · ${c.kind} · ${location(c.target, c.at)} ${quote(c.definition)}`,
+      );
+      if (c.via.length)
+        out.push(
+          "  - via " + c.via.map((x) => location(x.file, x.line)).join(" → "),
+        );
+    }
+    return out.join("\n") + "\n";
+  }
+
   function md(g) {
     const names = (id) => quote(g.nodes[id].path);
     const out = [
@@ -262,6 +311,10 @@ const Graph = (() => {
         " other unresolved references · " +
         g.nodes.filter((n) => n.warning).length +
         " parser warnings",
+      "",
+      g.callIndex.count +
+        " linked static call sites" +
+        (g.callIndex.limited ? " · truncated" : ""),
       "",
       "## Suggested reading order",
       "",
@@ -313,6 +366,9 @@ const Graph = (() => {
     witness,
     explain,
     impact,
+    callView,
+    callers,
+    callReport,
   };
 })();
 if (typeof module !== "undefined") module.exports = Graph;

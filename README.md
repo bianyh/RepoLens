@@ -17,11 +17,19 @@ Or [map RepoCinema on GitHub](https://bianyh.github.io/RepoLens/?repo=bianyh/Rep
 | Question | Tool |
 | --- | --- |
 | Where do I start? | Guided tour prioritizes entry candidates, frequently imported modules and cycles. |
-| Where is a function defined? | Press `/` to look up a file or symbol. Open **Symbols** and jump to a definition or possible call inside the same file. |
+| Where is a function defined? | Press `/` to look up a file or symbol. Open **Symbols** and jump to a definition. Choose **Calls** to inspect its callers and the lines that connect them. |
 | Why are two modules connected? | **Find path** follows imports, importers or either direction with breadth-first search. |
 | What should I show a teammate? | Save the current canvas as PNG, visible files as Mermaid or the loaded project as a Markdown report. |
 
 Drag to pan, switch to **3D** to orbit, or hold Shift to pan in 3D. Use **+**, **−** and **0** for zoom and reset. Edges point from the importer to the imported file.
+
+## Follow a call across files
+
+[Trace `open → parse`](https://bianyh.github.io/RepoLens/?tour=calls). The first step shows how `workspace.ts` calls `parse`. The next shows which import binds that name. The last opens the actual declaration. Choose **Go to definition** to see a second caller in the test suite.
+
+- **Calls** draws direct calls between files. **Symbols** includes same-file calls. Select a site count next to a declaration to filter callers, inspect their source, or download a Markdown report. A file with no resolved calls can still have imports.
+- The index follows direct names, import aliases, namespace calls, JSX components, constructors, some CommonJS bindings and named re-exports. It handles Python functions, classes and simple module aliases. It drops ambiguous bindings, reassigned names and files with parser warnings.
+- These are possible calls inferred from source. Dynamic dispatch, decorators, callbacks, conditional exports and runtime rebinding can change the result. The index stops after 150,000 links or 1.6 million resolution steps. **Coverage** shows when the index was cut short.
 
 ## What the graph knows
 
@@ -55,6 +63,8 @@ The bundled parsers also work in Node without installing packages. Paths are rel
 ```sh
 node tools/lens.cjs ../my-project > architecture.md
 node tools/lens.cjs ../my-project --impact src/store.ts
+node tools/lens.cjs ../my-project --calls src/main.ts
+node tools/lens.cjs ../my-project --callers src/core/parse.ts parse
 node tools/lens.cjs ../my-project --path src/main.ts src/store.ts
 node tools/lens.cjs ../my-project --mermaid > graph.mmd
 node tools/lens.cjs ../my-project --json > graph.json
@@ -74,7 +84,7 @@ node tools/parsers.cjs
 
 ## Tests and contributions
 
-Use Node.js 22+ for the tests. The browser checks use Playwright Core with a local Chromium executable.
+Use Node.js 22+ for the tests. The browser checks use Playwright Core. The default engine is Chromium. Set `BROWSER=firefox` or `BROWSER=webkit` for another Playwright engine and `BROWSER_PATH` to specify a matching binary.
 
 ```sh
 node --test tests/*.test.cjs

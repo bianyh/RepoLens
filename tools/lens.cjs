@@ -35,7 +35,7 @@ function collect(root) {
 function main(args) {
   if (args.includes("--help")) {
     console.log(
-      "node tools/lens.cjs [folder] [--json|--mermaid|--impact file|--path from to] [--fail-on-cycles]",
+      "node tools/lens.cjs [folder] [--json|--mermaid|--impact file|--path from to|--calls file|--callers file symbol] [--fail-on-cycles]",
     );
     return;
   }
@@ -48,6 +48,8 @@ function main(args) {
     ["--json", 1],
     ["--mermaid", 1],
     ["--impact", 2],
+    ["--calls", 2],
+    ["--callers", 3],
     ["--path", 3],
   ]);
   if (args.length && args.length !== arity.get(args[0]))
@@ -62,6 +64,8 @@ function main(args) {
   };
   if (args[0] === "--impact")
     process.stdout.write(Graph.impact(graph, find(args[1])));
+  else if (args[0] === "--calls" || args[0] === "--callers")
+    process.stdout.write(Graph.callReport(graph, find(args[1]), args[2]));
   else if (args[0] === "--path")
     process.stdout.write(Graph.explain(graph, find(args[1]), find(args[2])));
   else if (args.includes("--json")) console.log(JSON.stringify(graph, null, 2));
