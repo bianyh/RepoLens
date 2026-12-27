@@ -1,76 +1,330 @@
 <!doctype html>
 <html lang="en">
-  <meta charset="utf-8" /><meta
-    name="viewport"
-    content="width=device-width, initial-scale=1"
-  /><meta
-    name="description"
-    content="Explore real JavaScript and TypeScript imports in a dependency map."
-  /><title>RepoLens</title
-  ><link rel="stylesheet" href="style.css" />
-  <main>
-    <header>
-      <svg
-        width="32"
-        height="32"
-        viewBox="0 0 32 32"
-        stroke="currentColor"
-        fill="none"
-        stroke-width="2.6"
-      >
-        <path d="M16 4L28 24H4ZM4 24L16 17L28 24M16 4V17" /></svg
-      ><strong>RepoLens</strong><small> / &nbsp; Dependency explorer</small
-      ><span class="grow"></span
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'self' blob:"
+    />
+    <meta name="referrer" content="no-referrer" />
+    <title>RepoLens · Understand a codebase</title>
+    <meta
+      name="description"
+      content="Explore a codebase with a dependency map, cycle detection and impact analysis. Your files stay in your browser."
+    />
+    <meta name="theme-color" content="#0c101a" />
+    <meta property="og:title" content="RepoLens · Understand a codebase" />
+    <meta
+      property="og:description"
+      content="Explore a codebase with a dependency map, cycle detection and impact analysis. Your files stay in your browser."
+    />
+    <meta
+      property="og:image"
+      content="https://bianyh.github.io/RepoLens/assets/cover.png"
+    />
+    <meta property="og:url" content="https://bianyh.github.io/RepoLens/" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="assets/icon.svg" />
+    <link rel="stylesheet" href="base.css" />
+    <link rel="stylesheet" href="style.css" />
+    <link rel="preload" as="script" href="vendor/parsers.js" />
+    <link rel="preload" as="script" href="vendor/fflate.js" />
+    <link rel="preload" as="script" href="sources.js" />
+    <link rel="preload" as="script" href="graph.js" />
+    <link rel="preload" as="script" href="map.js" />
+    <link rel="preload" as="script" href="api.js" />
+    <link rel="preload" as="script" href="import.js" />
+    <link rel="preload" as="script" href="sample.js" />
+    <link rel="preload" as="script" href="app.js" />
+  </head>
+  <body style="--accent: #aebcff; --bg: #0c101a" class="dark">
+    <a href="#main" class="skip" data-zh="跳到内容">Skip to content</a>
+    <header class="site wrap">
+      <div class="brand">
+        <img src="assets/icon.svg" width="33" height="33" alt="" />RepoLens
+      </div>
+      <nav>
+        <a
+          href="https://bianyh.github.io/AgentTown/gallery/"
+          class="gallery"
+          target="_blank"
+          rel="noreferrer"
+          ><i data-icon="grid"></i><span data-zh="项目馆">Gallery</span></a
+        >
+        <button id="help" class="bare" aria-label="Help" title="Help · ?">
+          <i data-icon="help"></i>
+        </button>
+        <button class="bare" id="lang" aria-label="Change language">
+          中文
+        </button>
+        <a
+          class="source"
+          href="https://github.com/bianyh/RepoLens"
+          target="_blank"
+          rel="noreferrer"
+          aria-label="GitHub repository"
+          ><i data-icon="git"></i><span>GitHub</span><i data-icon="out"></i
+        ></a>
+      </nav>
+    </header>
+    <main id="main" class="wrap">
+      <div class="heading tools">
+        <div class="grow">
+          <span class="eyebrow" id="mode"></span>
+          <h1 data-zh="代码地图">Code atlas</h1>
+        </div>
+        <button class="bare" id="demo" aria-label="Load example" title="Demo">
+          <i data-icon="reset"></i>
+        </button>
+        <button id="git">
+          <i data-icon="git"></i><span data-zh="公开仓库">GitHub URL</span>
+        </button>
+        <button id="zip">ZIP ↑</button
+        ><button class="cta" id="open">
+          <i data-icon="folder"></i><span data-zh="选择目录">Open folder</span>
+        </button>
+        <input type="file" id="folder" multiple webkitdirectory hidden />
+        <input type="file" accept=".zip" id="archive" hidden />
+      </div>
+      <div class="row" id="status" hidden>
+        <span class="grow" id="message" role="status"></span
+        ><button class="mini" id="cancel" data-zh="取消">Cancel</button>
+      </div>
+      <div class="metrics" id="counts"></div>
+      <div class="split explorer">
+        <section class="box mapbox" id="workspace">
+          <div class="row toolbar">
+            <div class="segment" id="views">
+              <button class="active" data-view="project" data-zh="全局">
+                Overview
+              </button>
+              <button data-view="focus" data-zh="相邻">Neighbors</button>
+              <button data-view="impact" data-zh="影响范围">Impact</button>
+              <button data-view="cycle" data-zh="环路">Cycles</button>
+            </div>
+            <span class="grow"></span>
+            <button id="route" class="mini">
+              <i data-icon="branch"></i><span data-zh="找路径">Find path</span>
+            </button>
+            <button class="mini" id="depth" aria-pressed="false">3D</button>
+            <button class="bare" id="full" aria-label="Fullscreen">
+              <i data-icon="expand"></i>
+            </button>
+          </div>
+          <div class="scene">
+            <canvas
+              id="map"
+              aria-label="Dependency graph. Use the file index to navigate by keyboard."
+            ></canvas>
+            <div class="zoom stack">
+              <button id="in" aria-label="Zoom in">
+                <i data-icon="plus"></i></button
+              ><button id="out" aria-label="Zoom out">
+                <i data-icon="minus"></i></button
+              ><button id="home" aria-label="Reset view">
+                <i data-icon="reset"></i>
+              </button>
+            </div>
+            <div class="row switches">
+              <button
+                class="mini"
+                id="names"
+                aria-pressed="true"
+                data-zh="标签"
+              >
+                Labels</button
+              ><button
+                class="mini"
+                hidden
+                id="spin"
+                aria-pressed="false"
+                data-zh="旋转"
+              >
+                Spin
+              </button>
+            </div>
+            <div class="mono hint" id="hint"></div>
+          </div>
+          <div class="row legend" id="legend"></div>
+          <div class="row under">
+            <span class="grow mono" id="visible"></span
+            ><button class="mini" id="photo">PNG ↓</button
+            ><button class="mini" id="mermaid">Mermaid ↓</button
+            ><button class="mini" id="report" data-zh="分析报告 ↓">
+              Report ↓
+            </button>
+          </div>
+        </section>
+        <aside class="box details">
+          <div class="search row">
+            <i data-icon="search"></i
+            ><input
+              id="q"
+              class="grow"
+              type="search"
+              placeholder="Find a file or symbol…"
+              data-ph="搜索文件或符号…"
+              aria-label="Search files and symbols"
+            /><button class="bare" id="index" aria-label="File index">
+              <i data-icon="grid"></i>
+            </button>
+          </div>
+          <div id="results" class="scroll" hidden></div>
+          <div class="row breadcrumb">
+            <button class="bare" id="back" aria-label="Back">
+              <i data-icon="left"></i></button
+            ><small class="grow" id="folderName"></small
+            ><button class="mini" id="code" data-zh="源码">Source ↗</button>
+          </div>
+          <h2 id="fileName"></h2>
+          <small id="summary"></small>
+          <div id="tabs" class="segment">
+            <button data-tab="links" class="active" data-zh="引用">
+              Imports</button
+            ><button data-tab="symbols" data-zh="符号">Symbols</button
+            ><button data-tab="trace" data-zh="追踪">Trace</button>
+          </div>
+          <div id="details" class="scroll"></div>
+        </aside>
+      </div>
+      <div class="row guidebox">
+        <div class="grow">
+          <div class="eyebrow" data-zh="阅读路线">Guided tour</div>
+          <h2 id="chapter"></h2>
+          <p id="reading"></p>
+        </div>
+        <div class="row">
+          <button id="prev" aria-label="Previous stop">
+            <i data-icon="left"></i></button
+          ><span id="step" class="mono"></span
+          ><button id="next" aria-label="Next stop">
+            <i data-icon="right"></i></button
+          ><button class="cta" id="visit" data-zh="定位文件">Visit file</button>
+        </div>
+      </div>
+      <details class="box pad" id="limits">
+        <summary data-zh="覆盖范围与解析提示">Coverage & parser notes</summary>
+        <div id="coverage"></div>
+      </details>
+      <dialog id="githubModal">
+        <div class="row">
+          <h2 class="grow" data-zh="打开公开仓库">Open a public repository</h2>
+          <button class="bare" data-close aria-label="Close">
+            <i data-icon="x"></i>
+          </button>
+        </div>
+        <form id="remote" class="stack">
+          <input
+            id="repo"
+            required
+            placeholder="owner/repository"
+            aria-label="Repository"
+          />
+          <p
+            data-zh="从 GitHub 默认分支读取目录，再确认是否请求最多 120 个公开源码文件，总计不超过 12 MB。大项目建议导入本地目录。"
+          >
+            Fetch the default branch tree, then confirm before loading up to 120
+            public source files totaling 12 MB. Use a local folder for larger
+            projects.
+          </p>
+          <button class="cta" data-zh="查看目录">Read tree</button>
+        </form>
+      </dialog>
+      <dialog id="finder">
+        <div class="row">
+          <h2 class="grow" data-zh="依赖路径">Find a path</h2>
+          <button class="bare" data-close aria-label="Close">
+            <i data-icon="x"></i>
+          </button>
+        </div>
+        <form id="pathForm" class="stack">
+          <label
+            ><span data-zh="起点">From</span
+            ><select id="first"></select
+          ></label>
+          <label
+            ><span data-zh="终点">To</span
+            ><select id="last"></select
+          ></label>
+          <label
+            ><span data-zh="方向">Direction</span
+            ><select id="direction">
+              <option value="out" data-zh="引用方向">Imports</option>
+              <option value="in" data-zh="反向引用">Importers</option>
+              <option value="both" data-zh="忽略方向">Either way</option>
+            </select></label
+          >
+          <p id="noPath"></p>
+          <button class="cta" data-zh="计算最短路径">Find shortest path</button>
+        </form>
+      </dialog>
+      <dialog id="reader">
+        <div class="row">
+          <h2 class="grow" id="codeName"></h2>
+          <button class="bare" data-close aria-label="Close">
+            <i data-icon="x"></i>
+          </button>
+        </div>
+        <pre id="source" class="scroll"></pre>
+      </dialog>
+    </main>
+
+    <footer class="wrap row">
+      <span class="grow" id="notice" role="status"></span
       ><a
-        class="mono"
-        href="https://github.com/bianyh/RepoLens"
         target="_blank"
         rel="noreferrer"
-        >GitHub ↗</a
-      >
-    </header>
-    <div class="tools">
-      <div class="grow">
-        <span class="tag" id="mode">Example / nova-ui</span>
-        <h1>Import map</h1>
-      </div>
-      <label class="button cta"
-        >Open folder ↗<input
-          hidden
-          type="file"
-          webkitdirectory
-          multiple
-          id="folder"
-      /></label>
-    </div>
-    <div class="grid">
-      <section class="box">
-        <div class="row pad">
-          <small class="grow" id="summary"></small
-          ><small style="color: #79ebd0">● Imports</small
-          ><small style="color: #c2a4ff">● Used by</small>
-        </div>
-        <svg
-          id="map"
-          viewBox="0 0 820 540"
-          style="display: block; width: 100%"
-        ></svg>
-      </section>
-      <aside class="box pad">
-        <input
-          id="q"
-          placeholder="Search paths…"
-          aria-label="Search"
-          style="width: 100%"
-        />
-        <div id="results" class="scroll" style="max-height: 160px"></div>
-        <div id="detail"></div>
-      </aside>
-    </div>
-    <footer>
-      <span role="status" id="notice"></span
-      ><span>Local processing · v0.1.0</span>
+        href="https://github.com/bianyh/RepoLens#readme"
+        data-zh="使用指南"
+        >Guide</a
+      ><a
+        href="https://github.com/bianyh/RepoLens/issues"
+        target="_blank"
+        rel="noreferrer"
+        data-zh="反馈"
+        >Feedback</a
+      ><span>v1.0</span>
     </footer>
-  </main>
-  <script src="app.js"></script>
+    <div id="toast" role="status" hidden></div>
+    <dialog id="guide">
+      <div class="row">
+        <h2 class="grow" data-zh="快速上手">Quick guide</h2>
+        <button class="bare" data-close aria-label="Close">
+          <i data-icon="x"></i>
+        </button>
+      </div>
+      <div id="guide-content"></div>
+      <a
+        class="more"
+        href="https://github.com/bianyh/RepoLens#readme"
+        target="_blank"
+        rel="noreferrer"
+        data-zh="完整文档 ↗"
+        >Full documentation ↗</a
+      >
+    </dialog>
+    <div
+      id="loading"
+      role="status"
+      style="
+        position: fixed;
+        bottom: 18px;
+        left: 50%;
+        transform: translateX(-50%);
+        padding: 12px;
+        background: var(--panel);
+        border-radius: 12px;
+        box-shadow: 0 5px 30px #0003;
+        z-index: 101;
+      "
+    >
+      <span data-zh="加载中 · ">Loading… · </span
+      ><a style="color: var(--accent)" href="" data-zh="重试">Retry</a>
+    </div>
+    <script
+      src="ui.js"
+      data-files="vendor/parsers.js vendor/fflate.js sources.js graph.js map.js api.js import.js sample.js app.js"
+    ></script>
+  </body>
 </html>
