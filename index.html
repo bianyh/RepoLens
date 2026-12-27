@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  /><meta
+    name="description"
+    content="Explore real JavaScript and TypeScript imports in a dependency map."
+  /><title>RepoLens</title
+  ><link rel="stylesheet" href="style.css" />
+  <main>
+    <header>
+      <svg
+        width="32"
+        height="32"
+        viewBox="0 0 32 32"
+        stroke="currentColor"
+        fill="none"
+        stroke-width="2.6"
+      >
+        <path d="M16 4L28 24H4ZM4 24L16 17L28 24M16 4V17" /></svg
+      ><strong>RepoLens</strong><small> / &nbsp; Dependency explorer</small
+      ><span class="grow"></span
+      ><a
+        class="mono"
+        href="https://github.com/bianyh/RepoLens"
+        target="_blank"
+        rel="noreferrer"
+        >GitHub ↗</a
+      >
+    </header>
+    <div class="tools">
+      <div class="grow">
+        <span class="tag" id="mode">Example / nova-ui</span>
+        <h1>Import map</h1>
+      </div>
+      <label class="button cta"
+        >Open folder ↗<input
+          hidden
+          type="file"
+          webkitdirectory
+          multiple
+          id="folder"
+      /></label>
+    </div>
+    <div class="grid">
+      <section class="box">
+        <div class="row pad">
+          <small class="grow" id="summary"></small
+          ><small style="color: #79ebd0">● Imports</small
+          ><small style="color: #c2a4ff">● Used by</small>
+        </div>
+        <svg
+          id="map"
+          viewBox="0 0 820 540"
+          style="display: block; width: 100%"
+        ></svg>
+      </section>
+      <aside class="box pad">
+        <input
+          id="q"
+          placeholder="Search paths…"
+          aria-label="Search"
+          style="width: 100%"
+        />
+        <div id="results" class="scroll" style="max-height: 160px"></div>
+        <div id="detail"></div>
+      </aside>
+    </div>
+    <footer>
+      <span role="status" id="notice"></span
+      ><span>Local processing · v0.1.0</span>
+    </footer>
+  </main>
+  <script src="app.js"></script>
+</html>
